@@ -101,10 +101,10 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                         tripName = active?.let { it.name + if (it.demo) " (sample)" else "" },
                         onClose = { dialog = "" },
                         tripCurrency = active?.currency ?: "JPY",
-                        onSave = { amount, currency, cents ->
+                        onSave = { amount, currency, cents, category, description ->
                             if (active != null) model?.save({
                                 record(Expense(tripId = active.id, title = "Expense", amount = amount,
-                                    currency = currency, cents = cents))
+                                    currency = currency, cents = cents, category = category, description = description))
                             }, ::openTrip)
                         })
                 } else if (history == null && model?.loaded == true) {
@@ -168,7 +168,15 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                     else LazyColumn(page.padding(horizontal = 18.dp)) {
                         item { Text(trip.name + " activity", Modifier.padding(vertical = 22.dp),
                             fontFamily = Serif, color = Ink, fontSize = 28.sp) }
-                        item { TextButton({ navigate(Tab.Trips) }) { Text("Switch trip") } }
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton({ navigate(Tab.Trips) }) { Text("Switch trip") }
+                                FilledTonalButton({ dialog = "insights" },
+                                    colors = ButtonDefaults.filledTonalButtonColors(Sage, Pine)) {
+                                    Text("Spending insights")
+                                }
+                            }
+                        }
                         if (entries.isEmpty()) item { Text("No expenses yet", color = Muted) }
                         items(entries) { Transaction(it) { editing = it.id } }
                     }
@@ -192,6 +200,12 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
             ManageTrips(null, model, { dialog = "" }, ::openTrip)
         } else if (history != null && dialog == "budget") {
             ManageTrips(history.trip, model, { dialog = "" }, { dialog = "" })
+        }
+        if (dialog == "insights" && history != null) {
+            SpendingInsights(history, { dialog = "" }) { id ->
+                dialog = ""
+                editing = id
+            }
         }
         entries.firstOrNull { it.id == editing }?.let { item ->
             ExpenseEditor(item, model) { editing = null }
@@ -229,18 +243,32 @@ private fun BudgetCard(budget: Int, balance: Long) {
 }
 
 @Composable
-private fun Transaction(item: Expense, edit: () -> Unit) {
-    val icon = when (item.title) {
+internal fun Transaction(item: Expense, edit: () -> Unit) {
+    val icon = when (item.category) {
+        ExpenseCategory.FOOD, ExpenseCategory.GROCERIES -> R.drawable.ic_meal
+        ExpenseCategory.TRANSPORT -> R.drawable.ic_rail
+        ExpenseCategory.LODGING -> R.drawable.ic_trip
+        ExpenseCategory.SHOPPING -> R.drawable.ic_bag
+        ExpenseCategory.ACTIVITIES, ExpenseCategory.HEALTH, ExpenseCategory.FEES, ExpenseCategory.OTHER -> R.drawable.ic_chart
+        null -> when (item.title) {
         "Ramen" -> R.drawable.ic_meal
         "Metro" -> R.drawable.ic_rail
         "Hotel" -> R.drawable.ic_trip
         else -> R.drawable.ic_bag
+        }
     }
     val display = formatted(item.amount.toBigDecimal(), item.currency) + " " + item.currency
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit expense", onClick = edit).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(icon), null,
             Modifier.size(42.dp).background(Sage, CircleShape).padding(10.dp), tint = Pine)
-        Text(item.title, Modifier.weight(1f).padding(horizontal = 12.dp), color = Ink, fontSize = 17.sp)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            val heading = if (item.title == "Expense") item.category?.label ?: item.title else item.title
+            Text(heading, color = Ink, fontSize = 17.sp)
+            val subtitle = listOfNotNull(item.category?.label?.takeIf { it != heading }, item.description)
+                .joinToString(" · ")
+            if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
         Column(horizontalAlignment = Alignment.End) {
             Text(display, fontWeight = FontWeight.SemiBold, color = Ink)
             Text(dollars(item.cents), color = Muted, fontSize = 14.sp)

@@ -2,6 +2,8 @@ package com.example.estrella.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "trips")
@@ -15,6 +17,12 @@ data class Trip(
     val demo: Boolean = false
 )
 
+enum class ExpenseCategory(val label: String) {
+    FOOD("Food & drink"), TRANSPORT("Transport"), LODGING("Lodging"),
+    SHOPPING("Shopping"), ACTIVITIES("Activities"), GROCERIES("Groceries"),
+    HEALTH("Health"), FEES("Fees"), OTHER("Other")
+}
+
 @Entity(tableName = "expenses",
     foreignKeys = [ForeignKey(entity = Trip::class, parentColumns = ["id"],
         childColumns = ["tripId"], onDelete = ForeignKey.CASCADE)],
@@ -26,7 +34,9 @@ data class Expense(
     val amount: String,
     val currency: String,
     val cents: Long,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val category: ExpenseCategory? = null,
+    val description: String? = null
 )
 
 data class TripHistory(
@@ -38,10 +48,10 @@ data class TripHistory(
 
 val tokyo = Trip(name = "Tokyo", dates = "Mar 12 – 20", budgetUsd = 2000, currency = "JPY", demo = true)
 fun sampleExpenses(id: Long) = listOf(
-    Expense(tripId = id, title = "Hotel", amount = "43350", currency = "JPY", cents = 28900),
-    Expense(tripId = id, title = "Shopping", amount = "7500", currency = "JPY", cents = 5000),
-    Expense(tripId = id, title = "Metro", amount = "450", currency = "JPY", cents = 300),
-    Expense(tripId = id, title = "Ramen", amount = "1200", currency = "JPY", cents = 800)
+    Expense(tripId = id, title = "Hotel", amount = "43350", currency = "JPY", cents = 28900, category = ExpenseCategory.LODGING),
+    Expense(tripId = id, title = "Shopping", amount = "7500", currency = "JPY", cents = 5000, category = ExpenseCategory.SHOPPING),
+    Expense(tripId = id, title = "Metro", amount = "450", currency = "JPY", cents = 300, category = ExpenseCategory.TRANSPORT),
+    Expense(tripId = id, title = "Ramen", amount = "1200", currency = "JPY", cents = 800, category = ExpenseCategory.FOOD)
 )
 
 @Dao
@@ -59,12 +69,14 @@ abstract class TripDao {
     @Insert
     abstract suspend fun record(expense: Expense)
 
-    @Query("UPDATE expenses SET title = :title, amount = :amount, cents = :cents WHERE id = :id AND tripId = :tripId")
-    protected abstract suspend fun updateRow(id: Long, tripId: Long, title: String, amount: String, cents: Long): Int
+    @Query("UPDATE expenses SET title = :title, amount = :amount, cents = :cents, category = :category, description = :description WHERE id = :id AND tripId = :tripId")
+    protected abstract suspend fun updateRow(id: Long, tripId: Long, title: String, amount: String, cents: Long,
+        category: ExpenseCategory?, description: String?): Int
 
     suspend fun edit(item: Expense) {
         require(item.title.isNotBlank() && item.cents > 0 && item.amount.toBigDecimal().signum() > 0)
-        check(updateRow(item.id, item.tripId, item.title.trim(), item.amount, item.cents) == 1)
+        check(updateRow(item.id, item.tripId, item.title.trim(), item.amount, item.cents,
+            item.category, item.description?.trim()?.ifEmpty { null }) == 1)
     }
 
     @Query("DELETE FROM expenses WHERE id = :id AND tripId = :tripId")
@@ -125,15 +137,22 @@ abstract class TripDao {
     }
 }
 
-@Database(entities = [Trip::class, Expense::class], version = 1, exportSchema = true)
+@Database(entities = [Trip::class, Expense::class], version = 2, exportSchema = true)
 abstract class EstrellaDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN category TEXT")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN description TEXT")
+            }
+        }
+
         @Volatile private var instance: EstrellaDatabase? = null
         fun get(context: Context): EstrellaDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
-                EstrellaDatabase::class.java, "estrella.db").build().also { instance = it }
+                EstrellaDatabase::class.java, "estrella.db").addMigrations(MIGRATION_1_2).build().also { instance = it }
         }
     }
 }

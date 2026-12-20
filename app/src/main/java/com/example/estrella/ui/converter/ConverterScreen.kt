@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.estrella.R
+import com.example.estrella.data.ExpenseCategory
 import com.example.estrella.domain.*
 import com.example.estrella.ui.dashboard.*
 import com.example.estrella.viewmodel.ConverterViewModel
@@ -28,12 +29,15 @@ import java.math.BigDecimal
 @Composable
 fun ConverterScreen(
     model: ConverterViewModel, modifier: Modifier, expense: Boolean, remaining: Long?, tripName: String?,
-    tripCurrency: String, onClose: () -> Unit, onSave: (String, String, Long) -> Unit
+    tripCurrency: String, onClose: () -> Unit, onSave: (String, String, Long, ExpenseCategory?, String?) -> Unit
 ) {
     var from by rememberSaveable { mutableStateOf(if (expense) tripCurrency else model.preferredFrom) }
     var to by rememberSaveable { mutableStateOf(if (expense) "USD" else model.preferredTo) }
     var input by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(from, to) { if (!expense) model.rememberPair(from, to) }
+    var category by rememberSaveable { mutableStateOf<ExpenseCategory?>(null) }
+    var description by rememberSaveable { mutableStateOf("") }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
     val amount = input.toBigDecimalOrNull() ?: BigDecimal.ZERO
     val rates = model.rates
     val target = if (expense) "USD" else to
@@ -128,9 +132,21 @@ fun ConverterScreen(
             }
             Spacer(Modifier.height(5.dp))
         }
+        if (tripName != null) {
+            TextButton({ showDetails = true }, Modifier.fillMaxWidth()) {
+                val summary = listOfNotNull(category?.label, description.takeIf { it.isNotBlank() })
+                Text(summary.joinToString(" · ").ifEmpty { "+ Category & description" },
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            if (showDetails) ExpenseDetailsDialog(category, description, { showDetails = false }) { group, note ->
+                category = group
+                description = note
+                showDetails = false
+            }
+        }
         if (tripName != null) Button({
             if (cost != null && cost > 0) {
-                onSave(amount.toPlainString(), from, cost)
+                onSave(amount.toPlainString(), from, cost, category, description.ifBlank { null })
             }
         }, Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 54.dp),
             shape = shape, enabled = cost != null && cost > 0) {

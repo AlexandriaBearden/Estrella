@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.estrella.data.Expense
+import com.example.estrella.data.ExpenseCategory
 import com.example.estrella.viewmodel.TripViewModel
 import com.example.estrella.domain.digits
 import java.math.RoundingMode
@@ -32,6 +33,8 @@ internal fun Expense.revisedCents(raw: String): Long? {
 internal fun ExpenseEditor(item: Expense, model: TripViewModel?, dismiss: () -> Unit) {
     var title by rememberSaveable(item.id) { mutableStateOf(item.title) }
     var amount by rememberSaveable(item.id) { mutableStateOf(item.amount) }
+    var category by rememberSaveable(item.id) { mutableStateOf(item.category) }
+    var description by rememberSaveable(item.id) { mutableStateOf(item.description.orEmpty()) }
     var removing by rememberSaveable(item.id) { mutableStateOf(false) }
     val cents = item.revisedCents(amount)
     if (removing) {
@@ -57,15 +60,59 @@ internal fun ExpenseEditor(item: Expense, model: TripViewModel?, dismiss: () -> 
                     singleLine = true, isError = cents == null)
                 Text(if (cents == null) "Enter a positive amount in " + item.currency
                     else dollars(cents) + " USD · Based on the original purchase", color = Muted)
+                ExpenseFields(category, description, { category = it }, { description = it })
                 TextButton({ removing = true }) { Text("Delete expense", color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             Button({
                 if (cents != null) model?.save({
-                    edit(item.copy(title = title.trim(), amount = amount.replace(',', '.'), cents = cents))
+                    edit(item.copy(title = title.trim(), amount = amount.replace(',', '.'), cents = cents,
+                        category = category, description = description.trim().ifEmpty { null }))
                 }, dismiss)
             }, enabled = title.isNotBlank() && cents != null) { Text("Save") }
         },
+        dismissButton = { TextButton(dismiss) { Text("Cancel") } })
+}
+
+@Composable
+internal fun ExpenseFields(
+    category: ExpenseCategory?, description: String,
+    choose: (ExpenseCategory?) -> Unit, describe: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton({ expanded = true }, Modifier.fillMaxWidth()) {
+            Text((category?.label ?: "Category (optional)") + "  ▾")
+        }
+        DropdownMenu(expanded, { expanded = false }, Modifier.heightIn(max = 320.dp)) {
+            DropdownMenuItem(text = { Text("Uncategorized") },
+                onClick = { choose(null); expanded = false })
+            ExpenseCategory.entries.forEach { option ->
+                DropdownMenuItem(text = { Text(option.label) },
+                    onClick = { choose(option); expanded = false })
+            }
+        }
+    }
+    OutlinedTextField(description, { if (it.length <= 240) describe(it) },
+        modifier = Modifier.fillMaxWidth(), label = { Text("Description (optional)") },
+        supportingText = { Text("${description.length}/240") }, maxLines = 3)
+}
+
+@Composable
+internal fun ExpenseDetailsDialog(
+    initialCategory: ExpenseCategory?, initialDescription: String,
+    dismiss: () -> Unit, apply: (ExpenseCategory?, String) -> Unit
+) {
+    var category by rememberSaveable { mutableStateOf(initialCategory) }
+    var description by rememberSaveable { mutableStateOf(initialDescription) }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text("Expense details", fontFamily = FontFamily.Serif) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExpenseFields(category, description, { category = it }, { description = it })
+            }
+        },
+        confirmButton = { Button({ apply(category, description.trim()) }) { Text("Done") } },
         dismissButton = { TextButton(dismiss) { Text("Cancel") } })
 }

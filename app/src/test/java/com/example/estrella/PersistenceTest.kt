@@ -110,4 +110,60 @@ class PersistenceTest {
             app.deleteDatabase(file)
         }
     }
+
+    @Test fun upgradeAndEditDetailsWithoutChangingSpending() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = "expense-details-test.db"
+        app.deleteDatabase(file)
+        val schema = org.json.JSONObject(java.io.File(
+            "schemas/com.example.estrella.data.EstrellaDatabase/1.json").readText())
+            .getJSONObject("database").getJSONArray("entities")
+        val old = app.openOrCreateDatabase(file, 0, null)
+        try {
+            for (i in 0 until schema.length()) {
+                val entity = schema.getJSONObject(i)
+                val table = entity.getString("tableName")
+                fun sql(obj: org.json.JSONObject) = obj.getString("createSql").replace("${'$'}{TABLE_NAME}", table)
+                old.execSQL(sql(entity))
+                val indexes = entity.optJSONArray("indices") ?: continue
+                for (j in 0 until indexes.length()) old.execSQL(sql(indexes.getJSONObject(j)))
+            }
+            old.execSQL("INSERT INTO trips VALUES (1,'Paris','May',500,'EUR',1,0)")
+            old.execSQL("INSERT INTO expenses VALUES (1,1,'Lunch','12.90','EUR',1433,123456)")
+            old.version = 1
+        } finally { old.close() }
+        fun open() = Room.databaseBuilder(app, EstrellaDatabase::class.java, file)
+            .addMigrations(EstrellaDatabase.MIGRATION_1_2).build()
+        val first = open()
+        try {
+            val dao = first.trips()
+            val before = dao.observe().first().single()
+            val lunch = before.expenses.single()
+            assertNull(lunch.category)
+            assertNull(lunch.description)
+            assertEquals(48567L, before.remainingCents)
+            dao.edit(lunch.copy(category = ExpenseCategory.FOOD, description = "  Bistro  "))
+            dao.record(Expense(tripId = 1, title = "Train", amount = "1", currency = "EUR", cents = 110,
+                category = ExpenseCategory.TRANSPORT, description = "Airport"))
+        } finally { first.close() }
+        val second = open()
+        try {
+            val dao = second.trips()
+            val after = dao.observe().first().single()
+            val lunch = after.expenses.single { it.title == "Lunch" }
+            assertEquals(ExpenseCategory.FOOD, lunch.category)
+            assertEquals("Bistro", lunch.description)
+            assertEquals(123456L, lunch.createdAt)
+            assertEquals(ExpenseCategory.TRANSPORT, after.expenses.single { it.title == "Train" }.category)
+            dao.edit(lunch.copy(category = null, description = " "))
+            val cleared = dao.observe().first().single()
+            assertEquals(48457L, cleared.remainingCents)
+            val check = cleared.expenses.single { it.id == 1L }
+            assertNull(check.category)
+            assertNull(check.description)
+        } finally {
+            second.close()
+            app.deleteDatabase(file)
+        }
+    }
 }
