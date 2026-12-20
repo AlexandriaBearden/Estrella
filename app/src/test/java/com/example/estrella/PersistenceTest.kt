@@ -1,0 +1,113 @@
+package com.example.estrella
+
+import androidx.room.Room
+import com.example.estrella.ui.dashboard.revisedCents
+import com.example.estrella.data.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], manifest = Config.NONE)
+class PersistenceTest {
+    @Test fun reopenedDatabaseKeepsSelectionBudgetAndAmounts() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = "persistence-test.db"
+        fun open() = Room.databaseBuilder(app, EstrellaDatabase::class.java, file).build()
+        app.deleteDatabase(file)
+        val first = open()
+        val dao = first.trips()
+        dao.initialize()
+        val demo = dao.observe().first().single()
+        assertEquals(165000L, demo.remainingCents)
+        val id = dao.create(Trip(name = "Paris", dates = "May", budgetUsd = 900, currency = "EUR"))
+        dao.setBudget(id, 1200)
+        dao.record(Expense(tripId = id, title = "Lunch", amount = "12.90", currency = "EUR", cents = 1433))
+        dao.select(demo.trip.id)
+        first.close()
+
+        val reopened = open()
+        try {
+            val saved = reopened.trips()
+            saved.initialize()
+            val trips = saved.observe().first()
+            assertEquals(2, trips.size)
+            assertEquals(demo.trip.id, trips.single { it.trip.active }.trip.id)
+            assertEquals(4, trips.first().expenses.size)
+            saved.select(id)
+            val paris = saved.observe().first().first()
+            assertEquals("Paris", paris.trip.name)
+            assertEquals("May", paris.trip.dates)
+            assertEquals(1200, paris.trip.budgetUsd)
+            assertEquals("12.90", paris.expenses.single().amount)
+            assertEquals("EUR", paris.expenses.single().currency)
+            assertEquals(118567L, paris.remainingCents)
+            val original = paris.expenses.single()
+            assertNull(original.revisedCents("0"))
+            assertNull(original.revisedCents("9.123"))
+            val updated = original.copy(title = "Dinner", amount = "25.80",
+                cents = requireNotNull(original.revisedCents("25,80")))
+            saved.edit(updated)
+            val changed = saved.observe().first().first()
+            assertEquals("Dinner", changed.expenses.single().title)
+            assertEquals(117134L, changed.remainingCents)
+            saved.remove(updated)
+            val finalTrips = saved.observe().first()
+            assertEquals(120000L, finalTrips.first().remainingCents)
+            assertTrue(finalTrips.first().expenses.isEmpty())
+            assertEquals(165000L, finalTrips.last().remainingCents)
+        } finally {
+            reopened.close()
+            app.deleteDatabase(file)
+        }
+    }
+
+    @Test fun tripChangesPreserveHistoryAndEmptyState() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = "trip-actions-test.db"
+        fun open() = Room.databaseBuilder(app, EstrellaDatabase::class.java, file).build()
+        app.deleteDatabase(file)
+        val db = open()
+        try {
+            val dao = db.trips()
+            dao.initialize()
+            val demo = dao.observe().first().single()
+            val id = dao.create(Trip(name = "Paris", dates = "May", budgetUsd = 900, currency = "EUR"))
+            dao.editTrip(demo.trip.copy(name = "Osaka", dates = "June", currency = "GBP", budgetUsd = 1800))
+            val edited = dao.observe().first()
+            assertEquals(id, edited.single { it.trip.active }.trip.id)
+            assertEquals("Osaka", edited.last().trip.name)
+            assertEquals("June", edited.last().trip.dates)
+            assertEquals("GBP", edited.last().trip.currency)
+            assertEquals(145000L, edited.last().remainingCents)
+            assertEquals(demo.expenses, edited.last().expenses)
+            assertTrue(runCatching { dao.deleteTrip(demo.trip.id, 0) }.isFailure)
+            dao.deleteTrip(id, 0)
+            assertTrue(dao.observe().first().single().trip.active)
+            val third = dao.create(Trip(name = "London", dates = "", budgetUsd = 450, currency = "GBP"))
+            dao.deleteTrip(demo.trip.id, 4)
+            assertEquals(third, dao.observe().first().single().trip.id)
+            db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM expenses").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+            dao.deleteTrip(third, 0)
+        } finally { db.close() }
+        val reopened = open()
+        try {
+            val dao = reopened.trips()
+            dao.initialize()
+            assertTrue(dao.observe().first().isEmpty())
+            dao.create(Trip(name = "Rome", dates = "", budgetUsd = 500, currency = "EUR"))
+            assertTrue(dao.observe().first().single().trip.active)
+        } finally {
+            reopened.close()
+            app.deleteDatabase(file)
+        }
+    }
+}

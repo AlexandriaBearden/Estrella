@@ -1,45 +1,40 @@
 package com.example.estrella.viewmodel
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.estrella.data.ExchangeRateRepository
+import com.example.estrella.domain.Rates
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
-import com.example.estrella.domain.ConversionCalculator
+class ConverterViewModel(app: Application) : AndroidViewModel(app) {
+    private val repository = ExchangeRateRepository(app)
+    val preferredFrom get() = repository.preferredFrom
+    val preferredTo get() = repository.preferredTo
+    fun rememberPair(from: String, to: String) = repository.rememberPair(from, to)
 
-// handles amount, currency direction and conversion results
-
-class ConverterViewModel : ViewModel() {
-
-    var amount by mutableStateOf("100")
+    var rates by mutableStateOf<Rates?>(null)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var refreshFailed by mutableStateOf(false)
         private set
 
-    var isUsdToSek by mutableStateOf(true)
-        private set
+    init { refresh() }
 
-    // example rate until API implementation
-
-    private val sampleRate = 9.50
-
-    val toCurrency: String
-        get() = if (isUsdToSek) "SEK" else "USD"
-
-    val convertedAmount: Double
-        get() {
-            val input = amount.toDoubleOrNull() ?: 0.0
-
-            return ConversionCalculator.convert(
-                amount = input,
-                rate = sampleRate,
-                reverse = !isUsdToSek
-            )
+    fun refresh() {
+        if (loading) return
+        loading = true
+        viewModelScope.launch {
+            try {
+                if (rates == null) rates = repository.cached()
+                rates = repository.fetch()
+                refreshFailed = false
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { refreshFailed = true }
+            finally { loading = false }
         }
-
-    fun updateAmount(newAmount: String) {
-        amount = newAmount
-    }
-
-    fun swapCurrencies() {
-        isUsdToSek = !isUsdToSek
     }
 }
