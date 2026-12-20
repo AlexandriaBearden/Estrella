@@ -68,3 +68,16 @@ fun keyInput(old: String, key: String, currency: String): String {
     if ('.' !in old && old.length >= 8) return old
     return if (old == "0") key else old + key
 }
+
+fun budgetCost(amount: BigDecimal, from: String, budget: String, rates: Rates?): Long? {
+    val converted = if (from == budget) amount else {
+        if (rates == null || from !in rates.perDollar || budget !in rates.perDollar) return null
+        rates.convert(amount, from, budget)
+    }
+    return converted.movePointRight(digits(budget)).longValueExact()
+}
+
+fun money(minor: Long, code: String): String {
+    val value = BigDecimal.valueOf(minor, digits(code))
+    return formatted(value, code) + " " + code
+}

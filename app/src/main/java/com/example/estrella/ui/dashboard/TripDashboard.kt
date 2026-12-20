@@ -32,6 +32,7 @@ import com.example.estrella.data.*
 import com.example.estrella.viewmodel.TripViewModel
 import com.example.estrella.ui.converter.CurrencyPicker
 import com.example.estrella.domain.formatted
+import com.example.estrella.domain.money
 
 internal val Paper = Color(0xFFFDFDFC)
 internal val Ink = Color(0xFF19281C)
@@ -45,9 +46,6 @@ private enum class Tab(val label: String, val icon: Int) {
     Trips("Trips", R.drawable.ic_trip),
     Activity("Activity", R.drawable.ic_chart)
 }
-
-internal fun dollars(cents: Long) = java.text.NumberFormat.getCurrencyInstance(Locale.US)
-    .format(java.math.BigDecimal.valueOf(cents, 2))
 
 @Preview(widthDp = 390, heightDp = 844, showBackground = true)
 @Preview(widthDp = 320, heightDp = 640, showBackground = true)
@@ -97,9 +95,10 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                 if (tab == Tab.Convert || (dialog == "expense" && history != null)) {
                     val active = history?.trip
                     ConverterScreen(viewModel(), page.verticalScroll(rememberScrollState()),
-                        dialog == "expense", history?.remainingCents,
+                        dialog == "expense", history?.remainingMinor,
                         tripName = active?.let { it.name + if (it.demo) " (sample)" else "" },
                         onClose = { dialog = "" },
+                        budgetCurrency = active?.budgetCurrency ?: "USD",
                         tripCurrency = active?.currency ?: "JPY",
                         onSave = { amount, currency, cents, category, description ->
                             if (active != null) model?.save({
@@ -125,8 +124,8 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                     }
                 } else {
                     val trip = history.trip
-                    val budget = trip.budgetUsd
-                    val remaining = history.remainingCents
+
+                    val remaining = history.remainingMinor
                     if (tab == Tab.Trips) Column(page.verticalScroll(rememberScrollState())) {
                         TextButton({ navigate(Tab.Trips) }) { Text("‹  All trips") }
                         Brand { dialog = "budget" }
@@ -139,7 +138,7 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                                 Text(trip.dates, color = Muted)
                             }
                             Spacer(Modifier.height(12.dp))
-                            BudgetCard(budget, remaining)
+                            BudgetCard(trip, remaining)
                             Spacer(Modifier.height(14.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 val button = Modifier.weight(1f).heightIn(min = 52.dp)
@@ -162,7 +161,7 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                                 TextButton({ navigate(Tab.Activity) }) { Text("See all  ›") }
                             }
                             if (entries.isEmpty()) Text("No expenses yet", color = Muted)
-                            entries.take(3).forEach { Transaction(it) { editing = it.id } }
+                            entries.take(3).forEach { Transaction(it, trip.budgetCurrency) { editing = it.id } }
                         }
                     }
                     else LazyColumn(page.padding(horizontal = 18.dp)) {
@@ -178,7 +177,7 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                             }
                         }
                         if (entries.isEmpty()) item { Text("No expenses yet", color = Muted) }
-                        items(entries) { Transaction(it) { editing = it.id } }
+                        items(entries) { Transaction(it, trip.budgetCurrency) { editing = it.id } }
                     }
 
                 }
@@ -208,7 +207,7 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
             }
         }
         entries.firstOrNull { it.id == editing }?.let { item ->
-            ExpenseEditor(item, model) { editing = null }
+            ExpenseEditor(item, model, requireNotNull(history).trip.budgetCurrency) { editing = null }
         }
     }
 }
@@ -227,12 +226,12 @@ private fun Brand(onSettings: () -> Unit) {
 }
 
 @Composable
-private fun BudgetCard(budget: Int, balance: Long) {
-    val fraction = balance / (100f * budget)
+private fun BudgetCard(trip: Trip, balance: Long) {
+    val fraction = balance / trip.budgetMinor.toFloat()
     Column(Modifier.fillMaxWidth().background(Sage, RoundedCornerShape(20.dp)).padding(16.dp)) {
         Text("Remaining budget", color = Ink, fontSize = 17.sp)
-        Text(dollars(balance), fontFamily = Serif, fontSize = 36.sp, color = Ink)
-        Text("of " + dollars(budget * 100L), color = Muted)
+        Text(money(balance, trip.budgetCurrency), fontFamily = Serif, fontSize = 36.sp, color = Ink)
+        Text("of " + money(trip.budgetMinor, trip.budgetCurrency), color = Muted)
         Spacer(Modifier.height(10.dp))
         LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(9.dp), color = Pine,
@@ -243,7 +242,7 @@ private fun BudgetCard(budget: Int, balance: Long) {
 }
 
 @Composable
-internal fun Transaction(item: Expense, edit: () -> Unit) {
+internal fun Transaction(item: Expense, budgetCurrency: String, edit: () -> Unit) {
     val icon = when (item.category) {
         ExpenseCategory.FOOD, ExpenseCategory.GROCERIES -> R.drawable.ic_meal
         ExpenseCategory.TRANSPORT -> R.drawable.ic_rail
@@ -271,7 +270,7 @@ internal fun Transaction(item: Expense, edit: () -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(display, fontWeight = FontWeight.SemiBold, color = Ink)
-            Text(dollars(item.cents), color = Muted, fontSize = 14.sp)
+            Text(money(item.cents, budgetCurrency), color = Muted, fontSize = 14.sp)
         }
         Text("  ›", color = Pine, fontSize = 20.sp)
     }
@@ -281,10 +280,12 @@ internal fun Transaction(item: Expense, edit: () -> Unit) {
 @Composable
 private fun ManageTrips(current: Trip?, model: TripViewModel?, dismiss: () -> Unit, done: () -> Unit) {
     val creating = current == null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val budgetCurrency = current?.budgetCurrency ?: remember { CurrencySettings(context).home }
     var name by rememberSaveable { mutableStateOf(current?.name.orEmpty()) }
     var dates by rememberSaveable { mutableStateOf(current?.dates.orEmpty()) }
     var currency by rememberSaveable { mutableStateOf(current?.currency ?: "JPY") }
-    var raw by rememberSaveable(creating) { mutableStateOf(current?.budgetUsd?.toString().orEmpty()) }
+    var raw by rememberSaveable(creating) { mutableStateOf(current?.budget?.toString().orEmpty()) }
     var expanded by remember { mutableStateOf(false) }
     val value = raw.toIntOrNull()?.takeIf { it > 0 }
     AlertDialog(onDismissRequest = dismiss,
@@ -298,7 +299,7 @@ private fun ManageTrips(current: Trip?, model: TripViewModel?, dismiss: () -> Un
                     if (expanded) CurrencyPicker(currency, { expanded = false }) { currency = it }
                 }
                 OutlinedTextField(raw, { if (it.length <= 8 && it.all(Char::isDigit)) raw = it },
-                    label = { Text("Budget in whole US dollars") }, singleLine = true,
+                    label = { Text("Budget (whole $budgetCurrency)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }
         },
@@ -306,9 +307,9 @@ private fun ManageTrips(current: Trip?, model: TripViewModel?, dismiss: () -> Un
             Button({
                 if (value != null) model?.save({
                     if (current == null) create(Trip(name = name.trim(), dates = dates.trim(),
-                        budgetUsd = value, currency = currency))
+                        budget = value, currency = currency, budgetCurrency = budgetCurrency))
                     else editTrip(current.copy(name = name.trim(), dates = dates.trim(),
-                        budgetUsd = value, currency = currency))
+                        budget = value, currency = currency, budgetCurrency = budgetCurrency))
                 }, done)
             }, enabled = value != null && name.isNotBlank()) { Text("Save") }
         },
@@ -336,7 +337,7 @@ private fun TripList(trips: List<TripHistory>, model: TripViewModel?, page: Modi
                 Text(listOf(trip.currency, trip.dates, if (trip.demo) "Sample" else "")
                     .filter { it.isNotBlank() }.joinToString("  ·  "), color = Muted)
                 Spacer(Modifier.height(10.dp))
-                Text(dollars(history.remainingCents) + " remaining", color = Ink, fontWeight = FontWeight.SemiBold)
+                Text(money(history.remainingMinor, trip.budgetCurrency) + " remaining", color = Ink, fontWeight = FontWeight.SemiBold)
             }
         }
     }

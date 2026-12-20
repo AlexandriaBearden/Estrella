@@ -11,9 +11,12 @@ import kotlinx.coroutines.launch
 
 class ConverterViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = ExchangeRateRepository(app)
-    val preferredFrom get() = repository.preferredFrom
-    val preferredTo get() = repository.preferredTo
-    fun rememberPair(from: String, to: String) = repository.rememberPair(from, to)
+    val settings = com.example.estrella.data.CurrencySettings(app)
+    val preferredFrom get() = if (settings.remember) repository.preferredFrom else settings.source
+    val preferredTo get() = if (settings.remember) repository.preferredTo else settings.home
+    fun rememberPair(from: String, to: String) {
+        if (settings.remember) repository.rememberPair(from, to)
+    }
 
     var rates by mutableStateOf<Rates?>(null)
         private set

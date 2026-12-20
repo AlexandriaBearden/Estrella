@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.estrella.data.*
+import com.example.estrella.domain.money
 import java.util.Locale
 
 internal data class SpendingGroup(val label: String, val expenses: List<Expense>, val total: Long) {
@@ -35,8 +36,9 @@ internal fun breakdown(entries: List<Expense>): List<SpendingGroup> {
 internal fun SpendingInsights(history: TripHistory, close: () -> Unit, edit: (Long) -> Unit) {
     val groups = remember(history) { breakdown(history.expenses) }
     var expanded by rememberSaveable(history.trip.id) { mutableStateOf<String?>(null) }
-    val balance = history.remainingCents
-    val total = history.trip.budgetUsd * 100L - balance
+    val code = history.trip.budgetCurrency
+    val balance = history.remainingMinor
+    val total = history.trip.budgetMinor - balance
     ModalBottomSheet(onDismissRequest = close, containerColor = Paper,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -50,9 +52,9 @@ internal fun SpendingInsights(history: TripHistory, close: () -> Unit, edit: (Lo
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)
                     .background(Sage, RoundedCornerShape(18.dp)).padding(18.dp)) {
                     Text(history.trip.name + " · Total spent", color = Muted)
-                    Text(dollars(total), fontSize = 32.sp, fontFamily = FontFamily.Serif, color = Ink)
-                    Text(if (balance < 0) dollars(-balance) + " over budget"
-                        else dollars(balance) + " remaining", color = Pine)
+                    Text(money(total, code), fontSize = 32.sp, fontFamily = FontFamily.Serif, color = Ink)
+                    Text(if (balance < 0) money(-balance, code) + " over budget"
+                        else money(balance, code) + " remaining", color = Pine)
                 }
                 if (groups.isEmpty()) Text("Add an expense to see your spending by category.", color = Muted)
                 else {
@@ -68,7 +70,7 @@ internal fun SpendingInsights(history: TripHistory, close: () -> Unit, edit: (Lo
                     }.padding(vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(group.label, Modifier.weight(1f), color = Ink)
-                            Text(dollars(group.cents), fontWeight = FontWeight.SemiBold, color = Pine)
+                            Text(money(group.cents, code), fontWeight = FontWeight.SemiBold, color = Pine)
                             Text(if (open) "  −" else "  +", color = Pine)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -80,7 +82,7 @@ internal fun SpendingInsights(history: TripHistory, close: () -> Unit, edit: (Lo
                     }
                 }
                 if (open) items(group.expenses, key = { it.id }) { row ->
-                    Transaction(row) { edit(row.id) }
+                    Transaction(row, code) { edit(row.id) }
                 }
             }
         }

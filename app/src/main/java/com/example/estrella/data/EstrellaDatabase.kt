@@ -11,11 +11,15 @@ data class Trip(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val dates: String,
-    val budgetUsd: Int,
+    @ColumnInfo(name = "budgetUsd") val budget: Int,
     val currency: String,
     val active: Boolean = true,
-    val demo: Boolean = false
+    val demo: Boolean = false,
+    @ColumnInfo(defaultValue = "'USD'") val budgetCurrency: String = "USD"
 )
+
+val Trip.budgetMinor: Long get() = budget.toBigDecimal()
+    .movePointRight(com.example.estrella.domain.digits(budgetCurrency)).longValueExact()
 
 enum class ExpenseCategory(val label: String) {
     FOOD("Food & drink"), TRANSPORT("Transport"), LODGING("Lodging"),
@@ -33,6 +37,7 @@ data class Expense(
     val title: String,
     val amount: String,
     val currency: String,
+    // Historical column name. Values are minor units of the trip budget currency.
     val cents: Long,
     val createdAt: Long = System.currentTimeMillis(),
     val category: ExpenseCategory? = null,
@@ -43,10 +48,10 @@ data class TripHistory(
     @Embedded val trip: Trip,
     @Relation(parentColumn = "id", entityColumn = "tripId") val expenses: List<Expense>
 ) {
-    val remainingCents: Long get() = trip.budgetUsd * 100L - expenses.sumOf { it.cents }
+    val remainingMinor: Long get() = trip.budgetMinor - expenses.sumOf { it.cents }
 }
 
-val tokyo = Trip(name = "Tokyo", dates = "Mar 12 – 20", budgetUsd = 2000, currency = "JPY", demo = true)
+val tokyo = Trip(name = "Tokyo", dates = "Mar 12 – 20", budget = 2000, currency = "JPY", demo = true)
 fun sampleExpenses(id: Long) = listOf(
     Expense(tripId = id, title = "Hotel", amount = "43350", currency = "JPY", cents = 28900, category = ExpenseCategory.LODGING),
     Expense(tripId = id, title = "Shopping", amount = "7500", currency = "JPY", cents = 5000, category = ExpenseCategory.SHOPPING),
@@ -93,8 +98,8 @@ abstract class TripDao {
     protected abstract suspend fun updateTrip(id: Long, name: String, dates: String, currency: String, budget: Int): Int
 
     suspend fun editTrip(trip: Trip) {
-        require(trip.name.isNotBlank() && trip.budgetUsd > 0)
-        check(updateTrip(trip.id, trip.name.trim(), trip.dates.trim(), trip.currency, trip.budgetUsd) == 1)
+        require(trip.name.isNotBlank() && trip.budget > 0)
+        check(updateTrip(trip.id, trip.name.trim(), trip.dates.trim(), trip.currency, trip.budget) == 1)
     }
 
     @Query("DELETE FROM trips WHERE id=:id AND (SELECT COUNT(*) FROM expenses WHERE tripId=:id)=:expenseCount")
@@ -123,7 +128,7 @@ abstract class TripDao {
 
     @Transaction
     open suspend fun create(trip: Trip): Long {
-        require(trip.name.isNotBlank() && trip.budgetUsd > 0)
+        require(trip.name.isNotBlank() && trip.budget > 0)
         clearSelection()
         return insert(trip.copy(active = true))
     }
@@ -137,7 +142,7 @@ abstract class TripDao {
     }
 }
 
-@Database(entities = [Trip::class, Expense::class], version = 2, exportSchema = true)
+@Database(entities = [Trip::class, Expense::class], version = 3, exportSchema = true)
 abstract class EstrellaDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
 
@@ -149,10 +154,16 @@ abstract class EstrellaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN budgetCurrency TEXT NOT NULL DEFAULT 'USD'")
+            }
+        }
+
         @Volatile private var instance: EstrellaDatabase? = null
         fun get(context: Context): EstrellaDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
-                EstrellaDatabase::class.java, "estrella.db").addMigrations(MIGRATION_1_2).build().also { instance = it }
+                EstrellaDatabase::class.java, "estrella.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

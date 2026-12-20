@@ -15,6 +15,7 @@ import com.example.estrella.data.Expense
 import com.example.estrella.data.ExpenseCategory
 import com.example.estrella.viewmodel.TripViewModel
 import com.example.estrella.domain.digits
+import com.example.estrella.domain.money
 import java.math.RoundingMode
 
 internal fun Expense.revisedCents(raw: String): Long? {
@@ -30,7 +31,7 @@ internal fun Expense.revisedCents(raw: String): Long? {
 }
 
 @Composable
-internal fun ExpenseEditor(item: Expense, model: TripViewModel?, dismiss: () -> Unit) {
+internal fun ExpenseEditor(item: Expense, model: TripViewModel?, budgetCurrency: String, dismiss: () -> Unit) {
     var title by rememberSaveable(item.id) { mutableStateOf(item.title) }
     var amount by rememberSaveable(item.id) { mutableStateOf(item.amount) }
     var category by rememberSaveable(item.id) { mutableStateOf(item.category) }
@@ -40,7 +41,7 @@ internal fun ExpenseEditor(item: Expense, model: TripViewModel?, dismiss: () -> 
     if (removing) {
         AlertDialog(onDismissRequest = { removing = false },
             title = { Text("Delete expense?", fontFamily = FontFamily.Serif) },
-            text = { Text("Remove “" + item.title + "” and return " + dollars(item.cents) + " to this trip’s budget?") },
+            text = { Text("Remove “" + item.title + "” and return " + money(item.cents, budgetCurrency) + " to this trip’s budget?") },
             confirmButton = {
                 TextButton({ model?.save({ remove(item) }, dismiss) }) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -59,7 +60,7 @@ internal fun ExpenseEditor(item: Expense, model: TripViewModel?, dismiss: () -> 
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true, isError = cents == null)
                 Text(if (cents == null) "Enter a positive amount in " + item.currency
-                    else dollars(cents) + " USD · Based on the original purchase", color = Muted)
+                    else money(cents, budgetCurrency) + " · Based on the original purchase", color = Muted)
                 ExpenseFields(category, description, { category = it }, { description = it })
                 TextButton({ removing = true }) { Text("Delete expense", color = MaterialTheme.colorScheme.error) }
             }

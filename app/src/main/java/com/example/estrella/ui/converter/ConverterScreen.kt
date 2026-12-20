@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,10 +30,10 @@ import java.math.BigDecimal
 @Composable
 fun ConverterScreen(
     model: ConverterViewModel, modifier: Modifier, expense: Boolean, remaining: Long?, tripName: String?,
-    tripCurrency: String, onClose: () -> Unit, onSave: (String, String, Long, ExpenseCategory?, String?) -> Unit
+    budgetCurrency: String, tripCurrency: String, onClose: () -> Unit, onSave: (String, String, Long, ExpenseCategory?, String?) -> Unit
 ) {
     var from by rememberSaveable { mutableStateOf(if (expense) tripCurrency else model.preferredFrom) }
-    var to by rememberSaveable { mutableStateOf(if (expense) "USD" else model.preferredTo) }
+    var to by rememberSaveable { mutableStateOf(if (expense) budgetCurrency else model.preferredTo) }
     var input by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(from, to) { if (!expense) model.rememberPair(from, to) }
     var category by rememberSaveable { mutableStateOf<ExpenseCategory?>(null) }
@@ -40,14 +41,24 @@ fun ConverterScreen(
     var showDetails by rememberSaveable { mutableStateOf(false) }
     val amount = input.toBigDecimalOrNull() ?: BigDecimal.ZERO
     val rates = model.rates
-    val target = if (expense) "USD" else to
+    val target = if (expense) budgetCurrency else to
     val available = rates?.takeIf { from in it.perDollar && target in it.perDollar }
-    val cost = if (from == "USD") amount.movePointRight(2).longValueExact() else rates
-        ?.takeIf { from in it.perDollar }?.cents(amount, from)
+    val cost = budgetCost(amount, from, budgetCurrency, rates)
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    if (settingsOpen) SettingsSheet(model.settings, { settingsOpen = false }) { home, source, rememberLast ->
+        model.settings.save(home, source, rememberLast)
+        if (from != source) input = ""
+        from = source
+        to = home
+        settingsOpen = false
+    }
     val result = available?.convert(amount, from, target)
     val shape = RoundedCornerShape(14.dp)
     Column(modifier.padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            if (!expense) IconButton({ settingsOpen = true }, Modifier.align(Alignment.CenterEnd)) {
+                Icon(Icons.Outlined.Settings, "Settings", tint = Pine)
+            }
             if (expense) IconButton(onClose, Modifier.align(Alignment.CenterStart)) {
                 Icon(Icons.Outlined.Close, "Back to trip")
             }
@@ -85,7 +96,7 @@ fun ConverterScreen(
                 to = it
             }
         } else {
-            Text(cost?.let { dollars(it) + " USD" } ?: "—",
+            Text(cost?.let { money(it, budgetCurrency) } ?: "—",
                 Modifier.padding(vertical = 12.dp), fontSize = 24.sp)
         }
         val today = java.time.LocalDate.now()
@@ -93,7 +104,7 @@ fun ConverterScreen(
         val cached = model.refreshFailed || available?.cachedCodes?.any { it == from || it == target } == true
         val date = available?.quotedOn(from, target)
         val availability = when {
-            expense && from == "USD" -> "USD budget · No conversion needed"
+            expense && from == budgetCurrency -> "$budgetCurrency budget · No conversion needed"
             model.loading -> if (date == null) "Refreshing rates…" else "Refreshing · $date"
             available == null -> "Rate unavailable for $from / $target · Retry"
             stale && cached -> "Older cached rate · $date · Retry"
@@ -101,7 +112,7 @@ fun ConverterScreen(
             cached -> "Cached rate · $date · Retry"
             else -> "Frankfurter · $date · Refresh"
         }
-        Column(Modifier.clickable(enabled = !model.loading && !(expense && from == "USD")) {
+        Column(Modifier.clickable(enabled = !model.loading && !(expense && from == budgetCurrency)) {
             model.refresh()
         }.heightIn(min = 54.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (available != null && !expense) {
@@ -112,7 +123,7 @@ fun ConverterScreen(
                 fontSize = 13.sp)
         }
         if (expense && remaining != null) Text(if (cost == null) "Waiting for conversion" else
-            "Balance after purchase   " + dollars(remaining - cost),
+            "Balance after purchase   " + money(remaining - cost, budgetCurrency),
             Modifier.fillMaxWidth().background(Sage, shape).padding(12.dp), color = Ink)
         Spacer(Modifier.height(10.dp))
         for (row in listOf("123", "456", "789", ".0⌫")) {
@@ -143,6 +154,10 @@ fun ConverterScreen(
                 description = note
                 showDetails = false
             }
+        }
+        if (!expense && tripName != null && budgetCurrency != to && amount.signum() > 0) {
+            Text(cost?.let { "Trip cost · " + money(it, budgetCurrency) }
+                ?: "Trip rate unavailable · $budgetCurrency", color = Muted, fontSize = 14.sp)
         }
         if (tripName != null) Button({
             if (cost != null && cost > 0) {
