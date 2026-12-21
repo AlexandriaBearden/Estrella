@@ -69,13 +69,23 @@ fun keyInput(old: String, key: String, currency: String): String {
     return if (old == "0") key else old + key
 }
 
-fun budgetCost(amount: BigDecimal, from: String, budget: String, rates: Rates?): Long? {
-    val converted = if (from == budget) amount else {
-        if (rates == null || from !in rates.perDollar || budget !in rates.perDollar) return null
-        rates.convert(amount, from, budget)
-    }
-    return converted.movePointRight(digits(budget)).longValueExact()
+// Store a ratio, not a rounded cross rate. The numerator is in budget minor units.
+data class BudgetRate(val minorNumerator: String, val localDenominator: String) {
+    fun cost(amount: BigDecimal): Long = amount.multiply(minorNumerator.toBigDecimal())
+        .divide(localDenominator.toBigDecimal(), 0, HALF_UP).longValueExact()
 }
+
+fun budgetRate(from: String, budget: String, rates: Rates?): BudgetRate? {
+    val scale = digits(budget)
+    if (from == budget) return BudgetRate(BigDecimal.ONE.movePointRight(scale).toPlainString(), "1")
+    val quotes = rates?.perDollar ?: return null
+    val target = quotes[budget] ?: return null
+    val source = quotes[from] ?: return null
+    return BudgetRate(target.movePointRight(scale).toPlainString(), source.toPlainString())
+}
+
+fun budgetCost(amount: BigDecimal, from: String, budget: String, rates: Rates?): Long? =
+    budgetRate(from, budget, rates)?.cost(amount)
 
 fun money(minor: Long, code: String): String {
     val value = BigDecimal.valueOf(minor, digits(code))

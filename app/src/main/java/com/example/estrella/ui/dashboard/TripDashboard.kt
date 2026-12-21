@@ -88,7 +88,12 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
             else -> navigate(Tab.Convert)
         }
     }
-    MaterialTheme(colorScheme = lightColorScheme(primary = Pine, background = Paper, surface = Paper, onSurface = Ink)) {
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = Pine, secondary = Pine, background = Paper, surface = Paper, onSurface = Ink,
+        surfaceContainer = Paper, surfaceContainerHigh = Paper, surfaceContainerHighest = Sage,
+        surfaceVariant = Sage, onSurfaceVariant = Muted, outline = Color(0xFF818B7D),
+        outlineVariant = Sage, secondaryContainer = Sage, onSecondaryContainer = Pine
+    )) {
         Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 val page = Modifier.widthIn(max = 540.dp).fillMaxWidth()
@@ -100,16 +105,17 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                         onClose = { dialog = "" },
                         budgetCurrency = active?.budgetCurrency ?: "USD",
                         tripCurrency = active?.currency ?: "JPY",
-                        onSave = { amount, currency, cents, category, description ->
+                        onSave = { amount, currency, cents, rate, category, description ->
                             if (active != null) model?.save({
                                 record(Expense(tripId = active.id, title = "Expense", amount = amount,
-                                    currency = currency, cents = cents, category = category, description = description))
+                                    currency = currency, cents = cents, purchaseRate = rate,
+                                    category = category, description = description))
                             }, ::openTrip)
                         })
                 } else if (history == null && model?.loaded == true) {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No trips yet", fontFamily = Serif, fontSize = 28.sp)
-                        Text("Create a trip to start tracking expenses.", Modifier.padding(16.dp), color = Muted)
+                    Column(page.align(Alignment.Center).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState("No trips yet", "Create a trip to set a budget and track your spending.")
                         Button({ dialog = "new" }) { Text("+ New trip") }
                     }
                 } else if (history == null) {
@@ -160,7 +166,8 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                                     fontFamily = Serif, fontSize = 22.sp)
                                 TextButton({ navigate(Tab.Activity) }) { Text("See all  ›") }
                             }
-                            if (entries.isEmpty()) Text("No expenses yet", color = Muted)
+                            if (entries.isEmpty()) EmptyState("No expenses yet",
+                                "Your first purchase will appear here.")
                             entries.take(3).forEach { Transaction(it, trip.budgetCurrency) { editing = it.id } }
                         }
                     }
@@ -176,7 +183,12 @@ private fun Dashboard(trips: List<TripHistory>, model: TripViewModel?) {
                                 }
                             }
                         }
-                        if (entries.isEmpty()) item { Text("No expenses yet", color = Muted) }
+                        if (entries.isEmpty()) item {
+                            EmptyState("No expenses yet", "Add a purchase to start tracking this trip.")
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Button({ dialog = "expense" }) { Text("+ Add expense") }
+                            }
+                        }
                         items(entries) { Transaction(it, trip.budgetCurrency) { editing = it.id } }
                     }
 
@@ -314,6 +326,17 @@ private fun ManageTrips(current: Trip?, model: TripViewModel?, dismiss: () -> Un
             }, enabled = value != null && name.isNotBlank()) { Text("Save") }
         },
         dismissButton = { TextButton(dismiss) { Text("Cancel") } })
+}
+
+@Composable
+internal fun EmptyState(title: String, message: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(R.drawable.olive_sprig), null, Modifier.size(114.dp, 48.dp))
+        Text(title, Modifier.padding(top = 10.dp, bottom = 5.dp),
+            fontFamily = Serif, fontSize = 23.sp, color = Ink)
+        Text(message, color = Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
 }
 
 @Composable

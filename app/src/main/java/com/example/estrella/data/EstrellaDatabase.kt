@@ -1,6 +1,7 @@
 package com.example.estrella.data
 
 import android.content.Context
+import com.example.estrella.domain.BudgetRate
 import androidx.room.*
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -41,7 +42,8 @@ data class Expense(
     val cents: Long,
     val createdAt: Long = System.currentTimeMillis(),
     val category: ExpenseCategory? = null,
-    val description: String? = null
+    val description: String? = null,
+    @Embedded val purchaseRate: BudgetRate? = null
 )
 
 data class TripHistory(
@@ -53,10 +55,10 @@ data class TripHistory(
 
 val tokyo = Trip(name = "Tokyo", dates = "Mar 12 – 20", budget = 2000, currency = "JPY", demo = true)
 fun sampleExpenses(id: Long) = listOf(
-    Expense(tripId = id, title = "Hotel", amount = "43350", currency = "JPY", cents = 28900, category = ExpenseCategory.LODGING),
-    Expense(tripId = id, title = "Shopping", amount = "7500", currency = "JPY", cents = 5000, category = ExpenseCategory.SHOPPING),
-    Expense(tripId = id, title = "Metro", amount = "450", currency = "JPY", cents = 300, category = ExpenseCategory.TRANSPORT),
-    Expense(tripId = id, title = "Ramen", amount = "1200", currency = "JPY", cents = 800, category = ExpenseCategory.FOOD)
+    Expense(tripId = id, title = "Hotel", amount = "43350", currency = "JPY", cents = 28900, purchaseRate = BudgetRate("100", "150"), category = ExpenseCategory.LODGING),
+    Expense(tripId = id, title = "Shopping", amount = "7500", currency = "JPY", cents = 5000, purchaseRate = BudgetRate("100", "150"), category = ExpenseCategory.SHOPPING),
+    Expense(tripId = id, title = "Metro", amount = "450", currency = "JPY", cents = 300, purchaseRate = BudgetRate("100", "150"), category = ExpenseCategory.TRANSPORT),
+    Expense(tripId = id, title = "Ramen", amount = "1200", currency = "JPY", cents = 800, purchaseRate = BudgetRate("100", "150"), category = ExpenseCategory.FOOD)
 )
 
 @Dao
@@ -142,7 +144,7 @@ abstract class TripDao {
     }
 }
 
-@Database(entities = [Trip::class, Expense::class], version = 3, exportSchema = true)
+@Database(entities = [Trip::class, Expense::class], version = 4, exportSchema = true)
 abstract class EstrellaDatabase : RoomDatabase() {
     abstract fun trips(): TripDao
 
@@ -160,10 +162,19 @@ abstract class EstrellaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE expenses ADD COLUMN minorNumerator TEXT")
+                db.execSQL("ALTER TABLE expenses ADD COLUMN localDenominator TEXT")
+                // Earlier versions retained only the two amounts. Freeze that ratio before any edits.
+                db.execSQL("UPDATE expenses SET minorNumerator = CAST(cents AS TEXT), localDenominator = amount")
+            }
+        }
+
         @Volatile private var instance: EstrellaDatabase? = null
         fun get(context: Context): EstrellaDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,
-                EstrellaDatabase::class.java, "estrella.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                EstrellaDatabase::class.java, "estrella.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }

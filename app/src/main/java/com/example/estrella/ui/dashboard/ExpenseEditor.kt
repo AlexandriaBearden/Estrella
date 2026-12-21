@@ -16,18 +16,15 @@ import com.example.estrella.data.ExpenseCategory
 import com.example.estrella.viewmodel.TripViewModel
 import com.example.estrella.domain.digits
 import com.example.estrella.domain.money
-import java.math.RoundingMode
+import com.example.estrella.domain.BudgetRate
 
 internal fun Expense.revisedCents(raw: String): Long? {
     val value = raw.replace(',', '.')
     if (!value.matches(Regex("[0-9]{1,8}(?:[.][0-9]{1,3})?"))) return null
     val local = value.toBigDecimal()
     if (local.signum() <= 0 || local.scale() > digits(currency)) return null
-    // Existing rows have both recorded amounts but no separate historical FX quote.
-    return runCatching {
-        local.multiply(cents.toBigDecimal()).divide(amount.toBigDecimal(), 0, RoundingMode.HALF_UP)
-            .longValueExact()
-    }.getOrNull()?.takeIf { it > 0 }
+    val rate = purchaseRate ?: BudgetRate(cents.toString(), amount)
+    return runCatching { rate.cost(local) }.getOrNull()?.takeIf { it > 0 }
 }
 
 @Composable

@@ -56,7 +56,7 @@ internal fun SpendingInsights(history: TripHistory, close: () -> Unit, edit: (Lo
                     Text(if (balance < 0) money(-balance, code) + " over budget"
                         else money(balance, code) + " remaining", color = Pine)
                 }
-                if (groups.isEmpty()) Text("Add an expense to see your spending by category.", color = Muted)
+                if (groups.isEmpty()) EmptyState("No spending yet", "Add an expense to see your spending by category.")
                 else {
                     Text("Share of spending", fontWeight = FontWeight.SemiBold, color = Ink)
                     Text("Tap a category to see its expenses.", color = Muted, fontSize = 14.sp)

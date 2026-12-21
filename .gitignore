@@ -19,3 +19,8 @@ local.properties
 
 # Build output in all modules
 **/build/
+# Local Android Studio devices and Kotlin diagnostics
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
+/.idea/runConfigurations.xml
+/.kotlin/

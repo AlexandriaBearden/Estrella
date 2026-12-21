@@ -30,7 +30,7 @@ import java.math.BigDecimal
 @Composable
 fun ConverterScreen(
     model: ConverterViewModel, modifier: Modifier, expense: Boolean, remaining: Long?, tripName: String?,
-    budgetCurrency: String, tripCurrency: String, onClose: () -> Unit, onSave: (String, String, Long, ExpenseCategory?, String?) -> Unit
+    budgetCurrency: String, tripCurrency: String, onClose: () -> Unit, onSave: (String, String, Long, BudgetRate, ExpenseCategory?, String?) -> Unit
 ) {
     var from by rememberSaveable { mutableStateOf(if (expense) tripCurrency else model.preferredFrom) }
     var to by rememberSaveable { mutableStateOf(if (expense) budgetCurrency else model.preferredTo) }
@@ -43,7 +43,8 @@ fun ConverterScreen(
     val rates = model.rates
     val target = if (expense) budgetCurrency else to
     val available = rates?.takeIf { from in it.perDollar && target in it.perDollar }
-    val cost = budgetCost(amount, from, budgetCurrency, rates)
+    val purchaseRate = budgetRate(from, budgetCurrency, rates)
+    val cost = purchaseRate?.cost(amount)
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     if (settingsOpen) SettingsSheet(model.settings, { settingsOpen = false }) { home, source, rememberLast ->
         model.settings.save(home, source, rememberLast)
@@ -161,7 +162,7 @@ fun ConverterScreen(
         }
         if (tripName != null) Button({
             if (cost != null && cost > 0) {
-                onSave(amount.toPlainString(), from, cost, category, description.ifBlank { null })
+                onSave(amount.toPlainString(), from, cost, requireNotNull(purchaseRate), category, description.ifBlank { null })
             }
         }, Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 54.dp),
             shape = shape, enabled = cost != null && cost > 0) {

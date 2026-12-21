@@ -133,13 +133,14 @@ class PersistenceTest {
             old.version = 1
         } finally { old.close() }
         fun open() = Room.databaseBuilder(app, EstrellaDatabase::class.java, file)
-            .addMigrations(EstrellaDatabase.MIGRATION_1_2, EstrellaDatabase.MIGRATION_2_3).build()
+            .addMigrations(EstrellaDatabase.MIGRATION_1_2, EstrellaDatabase.MIGRATION_2_3, EstrellaDatabase.MIGRATION_3_4).build()
         val first = open()
         try {
             val dao = first.trips()
             val before = dao.observe().first().single()
             assertEquals("USD", before.trip.budgetCurrency)
             val lunch = before.expenses.single()
+            assertEquals(com.example.estrella.domain.BudgetRate("1433", "12.90"), lunch.purchaseRate)
             assertNull(lunch.category)
             assertNull(lunch.description)
             assertEquals(48567L, before.remainingMinor)
@@ -167,6 +168,40 @@ class PersistenceTest {
             app.deleteDatabase(file)
         }
     }
+    @Test fun purchaseQuoteSurvivesEditsAndRestart() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = "purchase-quote-test.db"
+        app.deleteDatabase(file)
+        fun open() = Room.databaseBuilder(app, EstrellaDatabase::class.java, file).build()
+        val rates = com.example.estrella.domain.Rates("2026-12-21", mapOf(
+            "USD" to 1.toBigDecimal(), "JPY" to 150.toBigDecimal(), "EUR" to "0.86667".toBigDecimal()))
+        val rate = requireNotNull(com.example.estrella.domain.budgetRate("JPY", "EUR", rates))
+        val db = open()
+        try {
+            val dao = db.trips()
+            val id = dao.create(Trip(name = "Kyoto", dates = "", budget = 500,
+                currency = "JPY", budgetCurrency = "EUR"))
+            dao.record(Expense(tripId = id, title = "Lunch", currency = "JPY", amount = "1200",
+                cents = rate.cost(1200.toBigDecimal()), purchaseRate = rate))
+            val lunch = dao.observe().first().single().expenses.single()
+            assertEquals(693L, lunch.cents)
+            assertEquals(6933L, lunch.revisedCents("12000"))
+            dao.edit(lunch.copy(amount = "12000", cents = requireNotNull(lunch.revisedCents("12000"))))
+        } finally { db.close() }
+        val reopened = open()
+        try {
+            val trip = reopened.trips().observe().first().single()
+            assertEquals(43067L, trip.remainingMinor)
+            val lunch = trip.expenses.single()
+            assertEquals(rate, lunch.purchaseRate)
+            assertEquals(693L, lunch.revisedCents("1200"))
+            assertEquals(69334L, lunch.revisedCents("120000"))
+        } finally {
+            reopened.close()
+            app.deleteDatabase(file)
+        }
+    }
+
     @Test fun savedDefaultsAndBudgetPrecision() {
         val app = RuntimeEnvironment.getApplication()
         CurrencySettings(app).save("JPY", "EUR", false)
